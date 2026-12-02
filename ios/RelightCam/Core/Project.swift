@@ -32,6 +32,11 @@ struct ProjectMeta: Codable {
     var lightsFrom: String?
     /// imported RTI: real size, mm per pixel (from its info.json)
     var pixelSizeMM: Double?
+    /// photos imported from Files: the file name each photo had before import, by its name in the project
+    var originalNames: [String: String]?
+    /// capture run of each photo, by its name (1, 2, …: one press of the red button, or one visit to the
+    /// camera for single shots), so a run started by mistake can be deleted as a whole
+    var runs: [String: Int]?
 }
 
 /// One capture session = one folder in Documents/Projects (visible in the Files app).
@@ -104,6 +109,25 @@ final class Project: Identifiable, Hashable {
         return n
     }
 
+    /// The project's .lp copy, kept when light directions come from an imported light file.
+    var lightFileURL: URL { url.appendingPathComponent("lights.lp") }
+
+    /// Light directions from a relight .lp file, after the capture (photos from another dome or camera).
+    /// Matches by image name when it can, otherwise line n = photo n (see LightFileMatch). Photos the file
+    /// has no light for are marked unusable. Keeps a copy of the file in the project when `text` is given.
+    @discardableResult
+    func applyLightFile(_ lights: LightPositions, text: String? = nil) throws -> LightFileMatch.Result {
+        let names = meta.frames.map { meta.originalNames?[$0] ?? $0 }
+        let r = try LightFileMatch.match(lights, photoNames: names)
+        meta.highlights = r.directions.map { d in
+            d.map { Highlight(x: 0, y: 0, valid: true, dir: $0) } ?? Highlight(x: 0, y: 0, valid: false, dir: [0, 0, 1])
+        }
+        meta.lightsFrom = lights.name
+        if let text { try? text.write(to: lightFileURL, atomically: true, encoding: .utf8) }
+        save()
+        return r
+    }
+
     /// mm per pixel of the RTI (from the sphere diameter), for relight's pixelSizeInMM.
     func rtiPixelSizeMM(rtiWidth: Int) -> Double? {
         guard let d = meta.sphereDiameterMM, d > 0, let s = meta.sphere, s.r > 0, rtiWidth > 0 else { return nil }
@@ -123,6 +147,44 @@ final class Project: Identifiable, Hashable {
         meta.frames.append(name)
         if meta.frameWidth == 0 { meta.frameWidth = width; meta.frameHeight = height }
         save()
+    }
+
+    /// Deletes photos for good: their files, and everything kept per photo (light direction, exclusion,
+    /// LED, run, original name). The light composite is made again on the next sphere step. A built RTI
+    /// stays until it is rebuilt. Returns the deleted files' URLs.
+    @discardableResult
+    func deleteFrames(at indices: Set<Int>) -> [URL] {
+        let drop = indices.filter { meta.frames.indices.contains($0) }
+        guard !drop.isEmpty else { return [] }
+        let fm = FileManager.default
+        var removed: [URL] = []
+        for i in drop.sorted() {
+            let u = framesDir.appendingPathComponent(meta.frames[i])
+            try? fm.removeItem(at: u)
+            removed.append(u)
+            let name = meta.frames[i]
+            meta.leds?[name] = nil
+            meta.runs?[name] = nil
+            meta.originalNames?[name] = nil
+        }
+        let keep = meta.frames.indices.filter { !drop.contains($0) }
+        if let hs = meta.highlights, hs.count == meta.frames.count { meta.highlights = keep.map { hs[$0] } }
+        // exclusions are indices: move them along with the photos that remain
+        var newIndex: [Int: Int] = [:]
+        for (n, old) in keep.enumerated() { newIndex[old] = n }
+        meta.excluded = meta.excluded.compactMap { newIndex[$0] }
+        meta.frames = keep.map { meta.frames[$0] }
+        if meta.frames.isEmpty {
+            meta.frameWidth = 0
+            meta.frameHeight = 0
+            meta.highlights = nil
+            meta.lightsFrom = nil
+            meta.sphere = nil
+        }
+        meta.compositeCount = nil
+        try? fm.removeItem(at: compositeURL)
+        save()
+        return removed
     }
 
     /// First free frame index, so "add more photos" never overwrites.

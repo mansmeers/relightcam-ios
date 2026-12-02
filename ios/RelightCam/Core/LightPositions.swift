@@ -6,6 +6,8 @@ import Foundation
 struct LightPositions: Equatable {
     var name: String
     var directions: [[Double]]
+    /// image name on each line (`foto_01.jpg`), or nil for a line with only x y z
+    var imageNames: [String?] = []
 
     var count: Int { directions.count }
 
@@ -38,6 +40,7 @@ struct LightPositions: Equatable {
             lines.removeFirst()
         }
         var dirs: [[Double]] = []
+        var names: [String?] = []
         for (n, l) in lines {
             let parts = l.split(whereSeparator: { $0 == " " || $0 == "\t" })
             guard parts.count >= 3,
@@ -46,9 +49,10 @@ struct LightPositions: Equatable {
             let len = (x * x + y * y + z * z).squareRoot()
             guard len > 1e-9 else { throw ParseError.badLine(n, l) }
             dirs.append([x / len, y / len, z / len])
+            names.append(parts.count > 3 ? parts[0..<(parts.count - 3)].joined(separator: " ") : nil)
         }
         if let d = declared, d != dirs.count { throw ParseError.countMismatch(declared: d, found: dirs.count) }
         guard !dirs.isEmpty else { throw ParseError.empty }
-        return LightPositions(name: name, directions: dirs)
+        return LightPositions(name: name, directions: dirs, imageNames: names)
     }
 }
