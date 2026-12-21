@@ -11,7 +11,7 @@ Developed at the University of Antwerp. No account needed. Everything is process
 ## What to Test (version 1.1)
 
 New: relightCam can drive a light dome. Connect the dome's Arduino (UNO R4 WiFi with the relightCam sketch, see github.com/JoukeVerlinden/relightcam-ios › ios/docs/dome-midi.md) to the iPhone with a USB cable; it shows up by itself as a USB MIDI device.
-1. Start a capture and choose Dome in the interval menu (bottom left). The dome row should show the Arduino and 24 LEDs.
+1. Start a capture and open the capture settings (button left of the red button) and choose Mode › UA dome. The dome row should show the Arduino and 24 LEDs.
 2. Frame the object with the framing LED on, pinch to zoom, tap to focus (or switch the slider to manual focus with ◎), then tap Lock.
 3. Press the red button: the app lights each LED in turn and takes one photo per LED. The dome's light positions (built in, or import your own .lp in the dome settings) give every photo its light direction, so no sphere is needed. Tap Done and build the RTI.
 4. In the dome settings, try the light time before each photo (from 10 ms) and the brightness.

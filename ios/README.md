@@ -41,7 +41,14 @@ orbiting raking light) and, at the end, live AR recorded on an iPhone 13 Pro.
    - **Open in 3D cloth viewer**: the same RTI draped on a simulated cloth (below).
 5. **Export.** An RTI zip with relight's OpenLIME web viewer; photos plus a `.lp` file for RelightLab; or a
    `.usdz` of the current drape.
-6. **Import an RTI.** Import menu › *Import an RTI*: a zip or folder in relight's web format (`info.json`
+6. **Import photos with a dome's light positions.** Photos taken in another dome or with another camera:
+   Import menu › *Import from Files* and select the photos together with the dome's `.lp` file. Or open a
+   project (also one imported from Photos) and use *Use a dome's light positions (.lp)* under Light
+   directions, with your own `.lp` or the built-in UAntwerpen dome. The `.lp` lines are matched to the photos
+   by file name (case and extension ignored); when the names don't match and the counts are equal, line 1
+   is photo 1 (photos sorted by file name), and so on. A copy of the file is kept as `lights.lp` in the
+   project. No sphere is needed.
+7. **Import an RTI.** Import menu › *Import an RTI*: a zip or folder in relight's web format (`info.json`
    + `plane_N` images), such as relightCam's own RTI export or relight-cli with `-b ptm -p 18` or
    `-b hsh -p 27` (rgb). It becomes a project without photos that opens in both viewers and can be
    shared again; the cutout (`mask.png`) and the real size (`pixelSizeInMM`) come along. RBF and other
@@ -58,8 +65,8 @@ beside it and the iPhone on top, wired by USB. One tap on the red button and rel
 in turn and takes one photo per LED.
 
 A light dome replaces the hand-held light with fixed LEDs that switch on one at a time, so a capture is
-faster and easier to repeat. relightCam drives the dome itself over **CoreMIDI**: choose **Dome** in the
-capture screen's interval menu, and the red button lights each LED in turn (MIDI note *n* = LED *n*) and
+faster and easier to repeat. relightCam drives the dome itself over **CoreMIDI**: choose **UA dome** in the
+capture settings (button left of the red button), and after the start timer the red button lights each LED in turn (MIDI note *n* = LED *n*) and
 takes one photo per LED, using the first camera frame exposed entirely under that LED. The dome's
 controller is an Arduino wired to the iPhone as a USB MIDI device. Each photo records its LED number and gets that
 LED's direction from the dome's light positions (a relight `.lp`; the current 24-LED dome is built in,
@@ -189,6 +196,9 @@ swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/ri/main.swift -o
 
 mkdir -p /tmp/dt && cp tools/dome_test.swift /tmp/dt/main.swift
 swiftc RelightCam/Capture/DomeMIDI.swift RelightCam/Core/LightPositions.swift /tmp/dt/main.swift -o /tmp/dt/test && /tmp/dt/test
+
+mkdir -p /tmp/lm && cp tools/lp_match_test.swift /tmp/lm/main.swift
+swiftc RelightCam/Core/LightPositions.swift RelightCam/Core/LightFileMatch.swift /tmp/lm/main.swift -o /tmp/lm/test && /tmp/lm/test
 ```
 
 - `pipeline_test` renders a synthetic capture (embossed tablet plus a mirror sphere, 34 known lights),

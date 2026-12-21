@@ -82,25 +82,24 @@ struct CaptureView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var camera = CameraController()
-    @State private var interval: Double = 2
+    @AppStorage(CaptureSettings.intervalKey) private var interval = CaptureSettings.defaultInterval
+    @AppStorage(CaptureSettings.startDelayKey) private var startDelay = CaptureSettings.defaultStartDelay
     @State private var running = false
     @State private var countdown = 0
     @State private var timer: Timer?
     @State private var hudTimer: Timer?
     @State private var flash = false
     @State private var dome = DomeMIDI.shared
-    @AppStorage("dome.mode") private var domeMode = false
+    @AppStorage(CaptureSettings.domeModeKey) private var domeMode = false
     @State private var domeTask: Task<Void, Never>?
     @State private var domeLED: Int?
     @State private var domeMessage: String?
-    @State private var showDomeSettings = false
+    @State private var showSettings = false
+    /// capture run the next saved photos belong to (one press of the red button, or one visit for single shots)
+    @State private var run = 0
     @State private var onScreen = false
     /// the slider sets brightness or focus
     @State private var focusSlider = false
-
-    private let intervals: [(String, Double)] = [("Manual", 0), ("1 s", 1), ("2 s", 2), ("3 s", 3), ("5 s", 5)]
-    /// interval picker tag for the light dome
-    private let domeTag: Double = -1
 
     var body: some View {
         ZStack {
@@ -115,8 +114,16 @@ struct CaptureView: View {
             }
             if flash { Color.white.opacity(0.35).ignoresSafeArea().allowsHitTesting(false) }
             if countdown > 0 {
-                Text("\(countdown)").font(.system(size: 120, weight: .bold, design: .rounded)).foregroundStyle(.white)
-                    .shadow(radius: 8)
+                VStack(spacing: 8) {
+                    Text("\(countdown)").font(.system(size: 120, weight: .bold, design: .rounded).monospacedDigit())
+                        .contentTransition(.numericText(countsDown: true))
+                    Text("First photo in \(countdown) s · press the red button to cancel")
+                        .font(.subheadline.bold())
+                        .padding(.horizontal, 12).padding(.vertical, 6).background(.ultraThinMaterial, in: Capsule())
+                }
+                .foregroundStyle(.white).shadow(radius: 8)
+                .animation(.default, value: countdown)
+                .accessibilityElement(children: .combine)
             }
             VStack(spacing: 0) {
                 topBar
@@ -135,7 +142,7 @@ struct CaptureView: View {
             }
         }
         .statusBarHidden()
-        .sheet(isPresented: $showDomeSettings) { DomeSettingsView(dome: dome) }
+        .sheet(isPresented: $showSettings) { CaptureSettingsView(dome: dome) }
         .onChange(of: domeMode) { _, on in
             domeMessage = nil
             if on { dome.refresh(); dome.showPreview() } else { dome.allOff() }
@@ -144,7 +151,11 @@ struct CaptureView: View {
             UIApplication.shared.isIdleTimerDisabled = true
             camera.framesDir = project.framesDir
             camera.nextIndex = project.nextFrameIndex()
+            beginRun()
             camera.onSaved = { name, w, h in
+                var runs = project.meta.runs ?? [:]
+                runs[name] = run
+                project.meta.runs = runs
                 project.appendFrame(name, width: w, height: h)
                 // light dome: the photo gets its LED's direction from the dome's light file
                 if project.meta.leds?[name] != nil, let l = dome.lights, dome.useLights {
@@ -236,7 +247,7 @@ struct CaptureView: View {
         let what = dome.useLights && dome.lights != nil
             ? "the object (no sphere needed: the light file gives the directions)" : "the object and the sphere"
         let lit = dome.previewOn ? " with LED \(dome.previewLED + 1) on" : ""
-        return "Light dome: frame \(what)\(lit). Pinch to zoom, tap or use the ◎ slider to focus, then Lock. The red button lights each LED in turn and takes one photo per LED."
+        return "Light dome: frame \(what)\(lit). Pinch to zoom, tap or use the ◎ slider to focus, then Lock. The red button starts the timer (\(CaptureSettings.validStartDelay(startDelay)) s), then lights each LED in turn and takes one photo per LED."
     }
 
     private func note(_ text: String) -> some View {
@@ -247,7 +258,7 @@ struct CaptureView: View {
     }
 
     private var domeRow: some View {
-        Button { showDomeSettings = true } label: {
+        Button { showSettings = true } label: {
             HStack(spacing: 8) {
                 Image(systemName: dome.hasOutput ? "light.recessed.fill" : "light.recessed")
                 Text(dome.hasOutput ? "\(dome.ledCount) LEDs · \(dome.outputSummary)" : "Light dome: not connected")
@@ -258,7 +269,29 @@ struct CaptureView: View {
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(Color.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
         }
-        .disabled(running)
+        .disabled(running || countdown > 0)
+    }
+
+    /// Opens the capture settings (mode, time between photos, start timer); left of the shutter.
+    private var settingsButton: some View {
+        Button { showSettings = true } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "gearshape.fill")
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(domeMode ? "UA dome" : "Manual")
+                        .font(.subheadline.bold()).lineLimit(1)
+                    // manual: time between photos; both: start timer
+                    Text((domeMode ? "" : (interval > 0 ? "every \(Int(interval)) s · " : "per tap · "))
+                         + "⏱ \(CaptureSettings.validStartDelay(startDelay)) s")
+                        .font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(Color.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .accessibilityLabel("Capture settings")
+        .disabled(running || countdown > 0)
+        .frame(width: 110, alignment: .leading)
     }
 
     private var controls: some View {
@@ -290,18 +323,10 @@ struct CaptureView: View {
                         .background(camera.isLocked ? Color.yellow : Color.white.opacity(0.2), in: Capsule())
                         .foregroundStyle(camera.isLocked ? .black : .white)
                 }
-                .disabled(running)
+                .disabled(running || countdown > 0)
             }
             HStack {
-                Picker("Interval", selection: Binding(get: { domeMode ? domeTag : interval },
-                                                      set: { v in if v == domeTag { domeMode = true } else { domeMode = false; interval = v } })) {
-                    ForEach(intervals, id: \.1) { Text($0.0).tag($0.1) }
-                    Text("Dome").tag(domeTag)
-                }
-                .pickerStyle(.menu)
-                .tint(.white)
-                .disabled(running)
-                .frame(width: 110, alignment: .leading)
+                settingsButton
                 Spacer()
                 shutter
                 Spacer()
@@ -336,17 +361,27 @@ struct CaptureView: View {
     }
 
     private func shutterTapped() {
-        if domeMode {
-            if running { stopInterval() } else { startDome() }
-            return
-        }
-        if !camera.isLocked { camera.setLocked(true) }
-        if interval == 0 {
+        // a second press stops a run or cancels the start timer
+        if running || countdown > 0 { stopInterval(); return }
+        if !domeMode && interval == 0 {
+            if !camera.isLocked { camera.setLocked(true) }
             shoot()
             return
         }
-        if running || countdown > 0 { stopInterval(); return }
-        countdown = 3
+        if domeMode {
+            domeMessage = nil
+            dome.refresh()
+            guard dome.hasOutput else { showSettings = true; return }
+        }
+        // lock now, before the countdown: a cloth laid over the dome would change focus and exposure
+        // (in dome mode the framing LED is still on, so the exposure fits one LED)
+        if !camera.isLocked { camera.setLocked(true) }
+        startCountdown { domeMode ? startDome() : startInterval() }
+    }
+
+    /// Start timer: counts down the chosen 5–20 s, then starts the run. stopInterval() cancels it.
+    private func startCountdown(then start: @escaping () -> Void) {
+        countdown = CaptureSettings.validStartDelay(startDelay)
         AudioServicesPlaySystemSound(1103)
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { t in
             countdown -= 1
@@ -354,11 +389,23 @@ struct CaptureView: View {
                 AudioServicesPlaySystemSound(1103)
             } else {
                 t.invalidate()
-                running = true
-                shoot()
-                timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { _ in shoot() }
+                timer = nil
+                start()
             }
         }
+    }
+
+    /// Manual mode with a time between photos: one photo now, then one every `interval` seconds.
+    private func startInterval() {
+        beginRun()
+        running = true
+        shoot()
+        timer = Timer.scheduledTimer(withTimeInterval: max(1, interval), repeats: true) { _ in shoot() }
+    }
+
+    /// The photos saved from now on form a new capture run (see ProjectMeta.runs).
+    private func beginRun() {
+        run = (project.meta.runs?.values.max() ?? 0) + 1
     }
 
     @discardableResult
@@ -374,9 +421,10 @@ struct CaptureView: View {
     private func startDome() {
         domeMessage = nil
         dome.refresh()
-        guard dome.hasOutput else { showDomeSettings = true; return }
+        guard dome.hasOutput else { showSettings = true; return }
         // lock with the framing LED still on, so exposure fits one LED
         if !camera.isLocked { camera.setLocked(true) }
+        beginRun()
         running = true
         let count = dome.ledCount
         dome.log("run started: \(count) LEDs, \(dome.settleMS) ms light, camera \(camera.exposureText)")
