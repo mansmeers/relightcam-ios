@@ -8,6 +8,9 @@
 > outside `ios/` is upstream relight. Cite relightCam as
 > [10.5281/zenodo.24351636](https://doi.org/10.5281/zenodo.24351636).
 >
+> **Android and Windows:** a web app with the same workflow (dome capture over USB MIDI on Android,
+> photo upload on Windows, PTM/HSH build, 2D viewer, export) is in [web/](web/README.md).
+>
 > **Light dome:** relightCam also works with a light dome, and the University of Antwerp is developing an
 > open-source dome you can build yourself (laser-cut parts, an Arduino and affordable electronics). Its
 > designs will be published here. See [Light dome](ios/README.md#light-dome).
